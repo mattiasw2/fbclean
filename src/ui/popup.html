@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FBClean</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="header">
+        <div class="brand">
+          <img src="../../icons/icon.svg" alt="" class="logo" width="24" height="24" />
+          <div>
+            <h1>FBClean</h1>
+            <p class="subtitle">AI feed filter for Facebook</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <label class="switch" title="Enable or disable feed filtering">
+            <input type="checkbox" id="enabledToggle" />
+            <span class="slider"></span>
+          </label>
+          <button
+            type="button"
+            id="expandBtn"
+            class="icon-btn"
+            title="Open settings in a full tab"
+            aria-label="Open settings in a full tab"
+          >
+            ↗
+          </button>
+        </div>
+      </header>
+
+      <section class="stats-grid" aria-label="Session statistics">
+        <div class="stat-card">
+          <span class="stat-value" id="statScanned">0</span>
+          <span class="stat-label">Scanned</span>
+        </div>
+        <button
+          type="button"
+          id="hiddenCardBtn"
+          class="stat-card stat-hidden stat-clickable"
+          aria-expanded="false"
+          title="Click to inspect hidden posts"
+        >
+          <span class="stat-value" id="statHidden">0</span>
+          <span class="stat-label">Hidden ▾</span>
+        </button>
+        <div class="stat-card">
+          <span class="stat-value" id="statAllowed">0</span>
+          <span class="stat-label">Allowed</span>
+        </div>
+      </section>
+
+      <section id="hiddenPanel" class="hidden-panel hidden" aria-label="Hidden posts">
+        <div class="hidden-panel-header">
+          <span id="hiddenPanelTitle" class="hidden-panel-title">Hidden on this page</span>
+          <div class="hidden-panel-actions">
+            <button
+              type="button"
+              id="peekBtn"
+              class="mini-btn"
+              aria-pressed="false"
+              title="Temporarily show hidden items dimmed inline on Facebook"
+            >
+              Peek on page
+            </button>
+            <button
+              type="button"
+              id="refreshHiddenBtn"
+              class="mini-btn"
+              title="Refresh list"
+              aria-label="Refresh hidden posts list"
+            >
+              ↻
+            </button>
+          </div>
+        </div>
+        <div id="hiddenList" class="hidden-list"></div>
+      </section>
+
+      <div id="lastErrorBanner" class="banner banner-error hidden" role="alert"></div>
+
+      <form id="settingsForm" class="form">
+        <section class="field">
+          <label for="filterPrompt">What should FBClean hide or keep?</label>
+          <textarea
+            id="filterPrompt"
+            rows="4"
+            placeholder="Describe in plain language what posts you never want to see..."
+          ></textarea>
+        </section>
+
+        <section class="field">
+          <label for="alwaysAllow">Always allow <span class="hint">(authors, brands, or keywords, comma-separated)</span></label>
+          <input
+            type="text"
+            id="alwaysAllow"
+            placeholder="e.g. VEVOR, Maker Faire"
+            spellcheck="false"
+          />
+        </section>
+
+        <details id="feedbackDetails" class="feedback-details hidden">
+          <summary id="feedbackSummary">AI unhide feedback (0)</summary>
+          <div id="feedbackList" class="feedback-list"></div>
+        </details>
+
+        <label class="checkbox-row" id="hidePymkRow">
+          <input type="checkbox" id="hidePeopleYouMayKnow" />
+          <span>Hide "People you may know" cards</span>
+        </label>
+
+        <section class="field">
+          <span class="field-label">Provider Preset</span>
+          <div id="presetGroup" class="preset-group" role="group" aria-label="Provider presets">
+            <button type="button" class="preset-btn" data-preset="ollama">Ollama (Local)</button>
+            <button type="button" class="preset-btn" data-preset="gemini">Gemini</button>
+            <button type="button" class="preset-btn" data-preset="claude">Claude</button>
+            <button type="button" class="preset-btn" data-preset="openai">OpenAI</button>
+          </div>
+        </section>
+
+        <div class="row-two">
+          <section class="field">
+            <label for="apiFormat">API Format</label>
+            <select id="apiFormat">
+              <option value="openai">OpenAI-compatible</option>
+              <option value="anthropic">Anthropic Messages</option>
+            </select>
+          </section>
+
+          <section class="field">
+            <label for="concurrency">Max Concurrency</label>
+            <input type="number" id="concurrency" min="1" max="8" step="1" />
+          </section>
+        </div>
+
+        <section class="field">
+          <label for="baseUrl">Base URL</label>
+          <input
+            type="url"
+            id="baseUrl"
+            placeholder="http://localhost:11434/v1"
+            spellcheck="false"
+          />
+        </section>
+
+        <section class="field">
+          <label for="model">Model</label>
+          <input
+            type="text"
+            id="model"
+            placeholder="openbmb/minicpm5-2b"
+            spellcheck="false"
+          />
+        </section>
+
+        <section class="field">
+          <label for="apiKey">API Key <span class="hint">(optional for local Ollama)</span></label>
+          <div class="password-wrap">
+            <input
+              type="password"
+              id="apiKey"
+              placeholder="Paste API key if required"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button type="button" id="toggleKeyBtn" class="ghost-btn">Show</button>
+          </div>
+        </section>
+
+        <label class="checkbox-row" id="disableThinkingRow">
+          <input type="checkbox" id="disableThinking" />
+          <span>Disable thinking tokens (faster for Qwen3 / Gemini)</span>
+        </label>
+
+        <div class="actions">
+          <button type="submit" id="saveBtn" class="btn btn-primary">Save &amp; Apply</button>
+          <button type="button" id="testBtn" class="btn btn-secondary">Test Connection</button>
+        </div>
+
+        <button type="button" id="clearBtn" class="btn btn-subtle">
+          Clear Cache &amp; Re-scan
+        </button>
+      </form>
+
+      <div id="statusBox" class="status-box hidden" aria-live="polite"></div>
+    </main>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "fbclean",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Firefox MV3 WebExtension that hides unwanted Facebook feed posts using local or cloud AI models.",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node -e 'import(\"node:fs\").then(fs => JSON.parse(fs.readFileSync(\"manifest.json\",\"utf8\")))' && node --check src/background.js src/content.js src/lib/defaults.js src/lib/prompt.js src/lib/provider.js src/lib/cache.js src/lib/extractor.js src/ui/popup.js",
+    "package": "zip -r -FS fbclean.xpi manifest.json icons src"
+  }
+}
