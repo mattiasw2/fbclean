@@ -2,6 +2,21 @@
 
 A zero-build Firefox Manifest V3 WebExtension that hides Facebook feed posts you do not want to see using local or cloud AI models.
 
+| Settings & filter rules | Review & unhide hidden posts |
+| :---: | :---: |
+| ![FBClean settings and filter rules](docs/screenshot-settings.png) | ![FBClean hidden posts inspector](docs/screenshot-hidden.png) |
+
+## How to Use
+
+1. **Set your filter rules and AI provider:** Open the FBClean toolbar icon, describe in plain language what posts to hide or keep, pick a **Provider Preset** (local Ollama, Gemini, Claude, or OpenAI), and click **Save & Apply**.
+2. **Keep favorite pages or brands:** Add comma-separated authors, brands, or keywords to **Always allow** so they always stay visible without calling the AI.
+3. **Hide friend suggestions:** Leave **Hide "People you may know" cards** checked to hide "People you may know" / "Personer du kanske känner" carousels automatically.
+4. **Inspect what was hidden:** Click the **Hidden ▾** card to browse everything hidden during your session, click **Show full text ▾** to read the complete post, toggle **Peek on page** to view hidden items dimmed inline on Facebook, or click **↗** to open a larger full-tab view.
+5. **Correct mistakes (Unhide vs Allow):**
+   - **Unhide** restores a post and lets you add an optional note (e.g., *"Local heritage railway"*) to teach the AI to keep similar posts in the future.
+   - **Allow** immediately adds that specific author/brand to **Always allow** and restores its posts.
+6. **Pause anytime:** Flip the switch in the top-right corner off to temporarily show everything again. FBClean only runs on `facebook.com` and does not affect any other websites.
+
 ## Features
 
 - **Natural-language filtering rules**: Describe in plain English what to hide and what to keep.
