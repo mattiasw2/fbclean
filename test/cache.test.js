@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { LRUCache, computeSettingsKey, hashString } from "../src/lib/cache.js";
 import {
   findAlwaysAllowMatch,
+  getOriginPattern,
   mergeHiddenItems,
   normalizeSettings,
   normalizeTempState
@@ -194,4 +195,12 @@ test("normalizeTempState restores valid stats, hidden items, and fingerprint set
   assert.deepEqual(restored.recentHidden[0].links, ["example.com", "two.com", "three.com"]);
   assert.deepEqual(restored.localHiddenFingerprints, ["l1", "l2"]);
   assert.deepEqual(restored.alwaysAllowedFingerprints, ["a1"]);
+});
+
+test("getOriginPattern strips port numbers and rejects non-HTTP(S) URLs", () => {
+  assert.equal(getOriginPattern("http://localhost:11434/v1"), "http://localhost/*");
+  assert.equal(getOriginPattern("http://127.0.0.1:8080/v1"), "http://127.0.0.1/*");
+  assert.equal(getOriginPattern("https://api.anthropic.com/v1"), "https://api.anthropic.com/*");
+  assert.equal(getOriginPattern("not-a-url"), null);
+  assert.equal(getOriginPattern("ftp://example.com/file"), null);
 });

@@ -43,6 +43,10 @@ const els = {
 };
 
 let currentKeepFeedback = [];
+let formInitialized = false;
+let hasUnsavedDraft = false;
+let autoSaveTimer = null;
+const knownMissingPermissionOrigins = new Set();
 
 function renderStats(stats = {}) {
   els.statScanned.textContent = String(stats.scanned ?? 0);
@@ -115,7 +119,7 @@ function renderFeedbackList(list) {
           id: entry.id
         });
         if (res?.settings) {
-          populateForm(res.settings);
+          syncSecondarySettings(res.settings);
         }
         showStatus("ok", "Removed feedback example.");
       } catch (err) {
@@ -271,7 +275,7 @@ function renderHiddenLog(log) {
               entry: item.author
             });
             if (response?.settings) {
-              populateForm(response.settings);
+              syncSecondarySettings(response.settings);
             }
             if (response?.stats) {
               renderStats(response.stats);
@@ -411,7 +415,7 @@ function renderHiddenLog(log) {
             alsoAlwaysAllow: Boolean(allowCheckbox?.checked)
           });
           if (response?.settings) {
-            populateForm(response.settings);
+            syncSecondarySettings(response.settings);
           }
           if (response?.stats) {
             renderStats(response.stats);
@@ -457,6 +461,18 @@ async function loadHiddenLog() {
   }
 }
 
+function syncSecondarySettings(settings) {
+  if (!settings || typeof settings !== "object") {
+    return;
+  }
+  if (document.activeElement !== els.alwaysAllow) {
+    els.alwaysAllow.value = Array.isArray(settings.alwaysAllow)
+      ? settings.alwaysAllow.join(", ")
+      : "";
+  }
+  renderFeedbackList(settings.keepFeedback);
+}
+
 function populateForm(settings) {
   els.enabledToggle.checked = Boolean(settings.enabled);
   els.filterPrompt.value = settings.filterPrompt;
@@ -473,6 +489,96 @@ function populateForm(settings) {
   renderFeedbackList(settings.keepFeedback);
   updateThinkingVisibility();
   highlightActivePreset();
+}
+
+function canAutoSave() {
+  return (
+    formInitialized &&
+    Boolean(getOriginPattern(els.baseUrl.value)) &&
+    Boolean(els.model.value.trim())
+  );
+}
+
+function cancelPendingAutoSave() {
+  if (autoSaveTimer !== null) {
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+  }
+}
+
+function autoSaveDraft({ showIndicator = true } = {}) {
+  cancelPendingAutoSave();
+  if (!hasUnsavedDraft || !canAutoSave()) {
+    return Promise.resolve(null);
+  }
+  hasUnsavedDraft = false;
+  const settings = readFormSettings();
+  try {
+    return ext.runtime
+      .sendMessage({
+        type: "SAVE_SETTINGS",
+        settings,
+        applyNow: false
+      })
+      .then((response) => {
+        if (showIndicator) {
+          showStatus("ok", "Saved — click Save & Apply to re-scan open tabs.");
+        }
+        return response;
+      })
+      .catch((err) => {
+        hasUnsavedDraft = true;
+        if (showIndicator) {
+          showStatus("error", err?.message || String(err));
+        }
+        return null;
+      });
+  } catch (err) {
+    hasUnsavedDraft = true;
+    if (showIndicator) {
+      showStatus("error", err?.message || String(err));
+    }
+    return Promise.resolve(null);
+  }
+}
+
+function scheduleAutoSave() {
+  if (!formInitialized) {
+    return;
+  }
+  hasUnsavedDraft = true;
+  cancelPendingAutoSave();
+  autoSaveTimer = setTimeout(() => {
+    autoSaveTimer = null;
+    autoSaveDraft({ showIndicator: true });
+  }, 400);
+}
+
+function flushAutoSave(showIndicator = false) {
+  if (!hasUnsavedDraft) {
+    return Promise.resolve(null);
+  }
+  return autoSaveDraft({ showIndicator });
+}
+
+async function refreshHostPermissionStatus(baseUrl) {
+  if (!ext?.permissions?.contains) {
+    return;
+  }
+  const originPattern = getOriginPattern(baseUrl);
+  if (!originPattern) {
+    return;
+  }
+  try {
+    const granted = await ext.permissions.contains({ origins: [originPattern] });
+    if (granted) {
+      knownMissingPermissionOrigins.delete(originPattern);
+    } else {
+      knownMissingPermissionOrigins.add(originPattern);
+    }
+  } catch {
+    // Ignore permission status query errors.
+  }
 }
 
 function readFormSettings() {
@@ -513,24 +619,58 @@ async function ensureHostPermission(baseUrl) {
     return true;
   }
   try {
+    if (knownMissingPermissionOrigins.has(originPattern)) {
+      const granted = await ext.permissions.request({ origins: [originPattern] });
+      if (granted) {
+        knownMissingPermissionOrigins.delete(originPattern);
+      }
+      return granted;
+    }
     const alreadyGranted = await ext.permissions.contains({ origins: [originPattern] });
     if (alreadyGranted) {
+      knownMissingPermissionOrigins.delete(originPattern);
       return true;
     }
-    return await ext.permissions.request({ origins: [originPattern] });
+    knownMissingPermissionOrigins.add(originPattern);
+    const granted = await ext.permissions.request({ origins: [originPattern] });
+    if (granted) {
+      knownMissingPermissionOrigins.delete(originPattern);
+    }
+    return granted;
   } catch {
     return true;
   }
 }
 
-async function saveSettings(showConfirmation = true) {
+async function saveSettings(showConfirmation = true, { requestPermission = false } = {}) {
+  cancelPendingAutoSave();
+  hasUnsavedDraft = false;
   const settings = readFormSettings();
-  await ensureHostPermission(settings.baseUrl);
 
-  const response = await ext.runtime.sendMessage({
+  const savePromise = ext.runtime.sendMessage({
     type: "SAVE_SETTINGS",
-    settings
+    settings,
+    applyNow: true
   });
+
+  const originPattern = getOriginPattern(settings.baseUrl);
+  if (
+    requestPermission &&
+    originPattern &&
+    knownMissingPermissionOrigins.has(originPattern) &&
+    ext?.permissions?.request
+  ) {
+    try {
+      const granted = await ext.permissions.request({ origins: [originPattern] });
+      if (granted) {
+        knownMissingPermissionOrigins.delete(originPattern);
+      }
+    } catch {
+      // Ignore permission request errors.
+    }
+  }
+
+  const response = await savePromise;
   if (response?.settings) {
     populateForm(response.settings);
   }
@@ -543,6 +683,7 @@ async function saveSettings(showConfirmation = true) {
   if (!els.hiddenPanel.classList.contains("hidden")) {
     await loadHiddenLog();
   }
+  refreshHostPermissionStatus(settings.baseUrl);
 }
 
 for (const btn of els.presetButtons) {
@@ -556,6 +697,11 @@ for (const btn of els.presetButtons) {
     els.disableThinking.checked = Boolean(preset.disableThinking);
     updateThinkingVisibility();
     highlightActivePreset();
+    refreshHostPermissionStatus(els.baseUrl.value);
+    if (formInitialized) {
+      hasUnsavedDraft = true;
+      autoSaveDraft({ showIndicator: true });
+    }
   });
 }
 
@@ -564,7 +710,54 @@ els.apiFormat.addEventListener("change", () => {
   highlightActivePreset();
 });
 
-els.baseUrl.addEventListener("input", highlightActivePreset);
+els.baseUrl.addEventListener("input", () => {
+  highlightActivePreset();
+  refreshHostPermissionStatus(els.baseUrl.value);
+});
+
+for (const inputEl of [
+  els.filterPrompt,
+  els.alwaysAllow,
+  els.baseUrl,
+  els.model,
+  els.apiKey,
+  els.concurrency
+]) {
+  inputEl.addEventListener("input", scheduleAutoSave);
+  inputEl.addEventListener("blur", () => {
+    flushAutoSave(true);
+  });
+}
+
+for (const changeEl of [els.hidePeopleYouMayKnow, els.apiFormat, els.disableThinking]) {
+  changeEl.addEventListener("change", () => {
+    if (formInitialized) {
+      hasUnsavedDraft = true;
+      autoSaveDraft({ showIndicator: true });
+    }
+  });
+}
+
+els.filterPrompt.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    event.preventDefault();
+    els.settingsForm.requestSubmit();
+  }
+});
+
+window.addEventListener("pagehide", () => {
+  flushAutoSave(false);
+});
+
+window.addEventListener("blur", () => {
+  flushAutoSave(false);
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    flushAutoSave(false);
+  }
+});
 
 els.toggleKeyBtn.addEventListener("click", () => {
   const isPassword = els.apiKey.type === "password";
@@ -573,6 +766,7 @@ els.toggleKeyBtn.addEventListener("click", () => {
 });
 
 els.expandBtn.addEventListener("click", () => {
+  flushAutoSave(false);
   if (ext?.runtime?.openOptionsPage) {
     ext.runtime.openOptionsPage();
   }
@@ -580,7 +774,7 @@ els.expandBtn.addEventListener("click", () => {
 
 els.enabledToggle.addEventListener("change", async () => {
   try {
-    await saveSettings(false);
+    await saveSettings(false, { requestPermission: false });
     showStatus(
       "ok",
       els.enabledToggle.checked ? "FBClean enabled." : "FBClean paused — all posts restored."
@@ -594,7 +788,7 @@ els.settingsForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   els.saveBtn.disabled = true;
   try {
-    await saveSettings(true);
+    await saveSettings(true, { requestPermission: true });
   } catch (err) {
     showStatus("error", err?.message || String(err));
   } finally {
@@ -662,6 +856,9 @@ els.refreshHiddenBtn.addEventListener("click", loadHiddenLog);
 els.clearBtn.addEventListener("click", async () => {
   els.clearBtn.disabled = true;
   try {
+    if (hasUnsavedDraft) {
+      await autoSaveDraft({ showIndicator: false });
+    }
     const result = await ext.runtime.sendMessage({ type: "CLEAR_CACHE" });
     if (result?.stats) {
       renderStats(result.stats);
@@ -683,11 +880,14 @@ async function init() {
     if (state?.settings) {
       populateForm(state.settings);
     }
+    formInitialized = true;
     if (state?.stats) {
       renderStats(state.stats);
     }
     updatePeekButton(state?.peekMode);
+    refreshHostPermissionStatus(els.baseUrl.value);
   } catch (err) {
+    formInitialized = true;
     showStatus("error", `Failed to load extension state: ${err?.message || String(err)}`);
   }
 }

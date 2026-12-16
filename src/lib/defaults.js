@@ -252,7 +252,7 @@ export function getOriginPattern(baseUrl) {
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return null;
     }
-    return `${parsed.protocol}//${parsed.host}/*`;
+    return `${parsed.protocol}//${parsed.hostname}/*`;
   } catch {
     return null;
   }

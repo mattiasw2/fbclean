@@ -177,17 +177,19 @@
           <span>Disable thinking tokens (faster for Qwen3 / Gemini)</span>
         </label>
 
-        <div class="actions">
-          <button type="submit" id="saveBtn" class="btn btn-primary">Save &amp; Apply</button>
-          <button type="button" id="testBtn" class="btn btn-secondary">Test Connection</button>
-        </div>
-
         <button type="button" id="clearBtn" class="btn btn-subtle">
           Clear Cache &amp; Re-scan
         </button>
-      </form>
 
-      <div id="statusBox" class="status-box hidden" aria-live="polite"></div>
+        <div class="sticky-footer">
+          <div class="actions">
+            <button type="submit" id="saveBtn" class="btn btn-primary">Save &amp; Apply</button>
+            <button type="button" id="testBtn" class="btn btn-secondary">Test Connection</button>
+          </div>
+
+          <div id="statusBox" class="status-box hidden" aria-live="polite"></div>
+        </div>
+      </form>
     </main>
 
     <script type="module" src="popup.js"></script>

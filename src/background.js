@@ -36,6 +36,9 @@ let peekMode = false;
 
 let currentSettings = normalizeSettings(DEFAULT_SETTINGS);
 let currentSettingsKey = computeSettingsKey(currentSettings);
+let appliedSettingsKey = currentSettingsKey;
+let appliedHidePymk = currentSettings.hidePeopleYouMayKnow;
+let appliedAllowKey = currentSettings.alwaysAllow.join("|");
 let stats = createEmptyStats();
 
 function buildSnippet(post) {
@@ -153,6 +156,9 @@ async function ensureInitialized() {
         currentSettings = normalizeSettings(DEFAULT_SETTINGS);
       }
       currentSettingsKey = computeSettingsKey(currentSettings);
+      appliedSettingsKey = currentSettingsKey;
+      appliedHidePymk = currentSettings.hidePeopleYouMayKnow;
+      appliedAllowKey = currentSettings.alwaysAllow.join("|");
 
       const tempStorage = getTempStorage();
       if (tempStorage?.get) {
@@ -468,12 +474,17 @@ async function handleUnhideWithFeedback(message) {
     ? normalizeAllowlist([...currentSettings.alwaysAllow, author])
     : currentSettings.alwaysAllow;
 
+  const hadUnappliedChanges = currentSettingsKey !== appliedSettingsKey;
   currentSettings = normalizeSettings({
     ...currentSettings,
     keepFeedback: nextFeedback,
     alwaysAllow: nextAllow
   });
   currentSettingsKey = computeSettingsKey(currentSettings);
+  if (!hadUnappliedChanges) {
+    appliedSettingsKey = currentSettingsKey;
+  }
+  appliedAllowKey = currentSettings.alwaysAllow.join("|");
   await ext.storage.local.set({ [STORAGE_KEY]: currentSettings });
 
   const fingerprintsToReveal = new Set();
@@ -527,11 +538,15 @@ async function handleUnhideWithFeedback(message) {
 async function handleRemoveKeepFeedback(message) {
   const targetId = String(message.id || "");
   const nextFeedback = currentSettings.keepFeedback.filter((item) => item.id !== targetId);
+  const hadUnappliedChanges = currentSettingsKey !== appliedSettingsKey;
   currentSettings = normalizeSettings({
     ...currentSettings,
     keepFeedback: nextFeedback
   });
   currentSettingsKey = computeSettingsKey(currentSettings);
+  if (!hadUnappliedChanges) {
+    appliedSettingsKey = currentSettingsKey;
+  }
   await ext.storage.local.set({ [STORAGE_KEY]: currentSettings });
   return {
     ok: true,
@@ -540,20 +555,32 @@ async function handleRemoveKeepFeedback(message) {
 }
 
 async function handleSaveSettings(message) {
-  const prevHidePymk = currentSettings.hidePeopleYouMayKnow;
-  const prevAllowKey = currentSettings.alwaysAllow.join("|");
+  const applyNow = message.applyNow !== false;
   const nextSettings = normalizeSettings(message.settings);
   const nextKey = computeSettingsKey(nextSettings);
-  const classificationChanged = nextKey !== currentSettingsKey;
 
   currentSettings = nextSettings;
   currentSettingsKey = nextKey;
+
+  await ext.storage.local.set({ [STORAGE_KEY]: currentSettings });
+
+  if (!applyNow) {
+    return {
+      ok: true,
+      settings: currentSettings,
+      stats: { ...stats },
+      applied: false
+    };
+  }
+
+  const prevHidePymk = appliedHidePymk;
+  const prevAllowKey = appliedAllowKey;
+  const classificationChanged = nextKey !== appliedSettingsKey;
+
   stats.lastError = null;
   if (!nextSettings.enabled) {
     peekMode = false;
   }
-
-  await ext.storage.local.set({ [STORAGE_KEY]: currentSettings });
 
   if (classificationChanged) {
     cache.clear();
@@ -601,6 +628,10 @@ async function handleSaveSettings(message) {
     }
   }
 
+  appliedSettingsKey = nextKey;
+  appliedHidePymk = nextSettings.hidePeopleYouMayKnow;
+  appliedAllowKey = nextSettings.alwaysAllow.join("|");
+
   await updateBadge();
   await persistTempState();
   await broadcastToFacebookTabs({
@@ -611,7 +642,8 @@ async function handleSaveSettings(message) {
   return {
     ok: true,
     settings: currentSettings,
-    stats: { ...stats }
+    stats: { ...stats },
+    applied: true
   };
 }
 
@@ -635,6 +667,9 @@ async function handleClearCache() {
   alwaysAllowedFingerprints.clear();
   recentHidden.length = 0;
   stats = createEmptyStats();
+  appliedSettingsKey = currentSettingsKey;
+  appliedHidePymk = currentSettings.hidePeopleYouMayKnow;
+  appliedAllowKey = currentSettings.alwaysAllow.join("|");
   const tempStorage = getTempStorage();
   if (tempStorage?.remove) {
     try {
